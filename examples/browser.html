@@ -12,8 +12,8 @@
     <button id="stop">Interrupt</button>
     <script type="module">
       // Served next to examples/proxy-server.ts; the browser never sees your API key.
-      import Talksign from 'https://cdn.jsdelivr.net/npm/talksign@0.1.0/dist/index.js';
-      import { EchoPlayer } from 'https://cdn.jsdelivr.net/npm/talksign@0.1.0/dist/player.js';
+      import Talksign from 'https://cdn.jsdelivr.net/npm/talksign@0.2.0/dist/index.js';
+      import { EchoPlayer } from 'https://cdn.jsdelivr.net/npm/talksign@0.2.0/dist/player.js';
 
       const client = new Talksign({ apiKey: null, baseURL: location.origin + '/talksign' });
       const stream = client.echo.stream({ avatar: 'arthur', language: 'asl' });

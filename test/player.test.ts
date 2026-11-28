@@ -96,6 +96,23 @@ describe('EchoPlayer', () => {
     p.destroy();
   });
 
+  it('never preloads into the video that is still fading out', async () => {
+    const box = document.createElement('div');
+    const p = new EchoPlayer(box, { crossfadeMs: FADE, captions: 'gloss' });
+    p.setIdle({ url: 'https://cdn.test/_IDLE.mp4', expires_at: '' });
+    await tick(FADE + 5);
+    p.enqueueClip(clip('HI'));
+    await tick();
+    const fadingOut = p.videos.find((v) => v !== front(p))!;
+    expect(src(fadingOut)).toBe('https://cdn.test/_IDLE.mp4');
+    p.enqueueClip(clip('YOU')); // arrives mid-crossfade
+    await tick();
+    expect(src(fadingOut)).toBe('https://cdn.test/_IDLE.mp4'); // untouched while visible
+    await tick(FADE + 5);
+    expect(src(fadingOut)).toBe('https://cdn.test/HI.mp4'); // preloaded once the fade ended
+    p.destroy();
+  });
+
   it('plays an attached EchoStream and returns to idle on interrupt', async () => {
     const answers: (() => void)[] = [];
     const caller = {

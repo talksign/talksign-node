@@ -1,11 +1,16 @@
 import type { RequestOptions } from '../core';
 import { TalksignError } from '../errors';
-import type { Clip, IdleClip, RealtimeResponse, SignRequest, Usage } from '../types';
+import type { AvatarResponse, Clip, IdleClip, RealtimeResponse, SignRequest, Usage } from '../types';
 import { SentenceSplitter } from './splitter';
 
 /** What EchoStream needs from the client (lets tests and proxies plug in their own). */
 export interface RealtimeCaller {
   realtime(params: SignRequest, opts?: RequestOptions): Promise<RealtimeResponse>;
+}
+
+/** What EchoStream needs to fetch the avatar's idle loop at start (free `GET /v1/avatars/{id}`). */
+export interface AvatarGetter {
+  get(id: string, opts?: RequestOptions & { language?: string }): Promise<AvatarResponse>;
 }
 
 export interface EchoStreamOptions {
@@ -21,6 +26,18 @@ export interface EchoStreamOptions {
   prefetch?: number;
   /** Extra fields for every realtime call (e.g. `model`, `config`). */
   request?: Omit<SignRequest, 'text' | 'avatar' | 'language'>;
+  /**
+   * `sentence` (default): one call per sentence, lowest latency. `full`: buffer everything until
+   * `flush()` / `close()` and sign it in one call.
+   */
+  chunking?: 'sentence' | 'full';
+  /**
+   * The first piece of each reply may be cut at a comma / clause once it has this many characters,
+   * so the avatar starts sooner (default 40; 0 = off). `sentence` chunking only.
+   */
+  firstChunkChars?: number;
+  /** Fetch the avatar's idle loop at start (one free call) so a player shows the avatar at once (default true). */
+  fetchIdle?: boolean;
 }
 
 export interface SentenceEvent {
@@ -45,6 +62,8 @@ export interface IdleEvent {
   type: 'idle';
   /** The avatar's rest-pose loop, or null when the server sent none yet. */
   idle: IdleClip | null;
+  /** `ready`: fetched at start (before any sentence); `drained`: nothing left to sign; `interrupt`. */
+  reason: 'ready' | 'drained' | 'interrupt';
 }
 export interface InterruptedEvent {
   type: 'interrupted';
@@ -78,8 +97,12 @@ interface Entry {
 export class EchoStream implements AsyncIterable<EchoEvent> {
   readonly avatar: string;
   readonly language: string;
-  /** Latest idle loop from the server (null until the first answer). */
+  /** Latest idle loop of the avatar (fetched at start, then refreshed by every answer). */
   idle: IdleClip | null = null;
+  /** Resolves once the start-up idle fetch is done (null when it failed, was off, or the avatar has none). */
+  readonly idleReady: Promise<IdleClip | null>;
+  readonly chunking: 'sentence' | 'full';
+  private full: string[] = [];
 
   private readonly splitter: SentenceSplitter;
   private readonly idleFlushMs: number;
@@ -95,10 +118,15 @@ export class EchoStream implements AsyncIterable<EchoEvent> {
   private iterBuffers = new Set<{ events: EchoEvent[]; wake: (() => void) | null }>();
   private drainWaiters: (() => void)[] = [];
 
-  constructor(private readonly caller: RealtimeCaller, opts: EchoStreamOptions = {}) {
+  constructor(private readonly caller: RealtimeCaller, opts: EchoStreamOptions = {}, avatars?: AvatarGetter) {
     this.avatar = opts.avatar ?? 'arthur';
     this.language = opts.language ?? 'asl';
-    this.splitter = new SentenceSplitter({ maxChars: opts.maxChars });
+    this.chunking = opts.chunking ?? 'sentence';
+    if (this.chunking !== 'sentence' && this.chunking !== 'full') {
+      throw new TalksignError('chunking must be "sentence" or "full".');
+    }
+    this.splitter = new SentenceSplitter({ maxChars: opts.maxChars, firstChunkChars: opts.firstChunkChars ?? 40 });
+    this.idleReady = avatars && opts.fetchIdle !== false ? this.fetchIdle(avatars) : Promise.resolve(null);
     this.idleFlushMs = opts.idleFlushMs ?? 1200;
     this.prefetch = Math.max(0, opts.prefetch ?? 1);
     this.extra = opts.request;
@@ -107,6 +135,10 @@ export class EchoStream implements AsyncIterable<EchoEvent> {
   /** Adds agent text (any chunk size). Complete sentences are sent right away. */
   pushText(chunk: string): void {
     this.assertOpen();
+    if (this.chunking === 'full') {
+      if (chunk) this.full.push(chunk);
+      return;
+    }
     for (const s of this.splitter.push(chunk)) this.enqueue(s);
     this.armFlushTimer();
   }
@@ -115,6 +147,12 @@ export class EchoStream implements AsyncIterable<EchoEvent> {
   flush(): void {
     this.assertOpen();
     this.clearFlushTimer();
+    if (this.chunking === 'full') {
+      const all = this.full.join('').replace(/\s+/g, ' ').trim();
+      this.full = [];
+      if (/[\p{L}\p{N}]/u.test(all)) this.enqueue(all);
+      return;
+    }
     const s = this.splitter.flush();
     if (s) this.enqueue(s);
   }
@@ -124,11 +162,12 @@ export class EchoStream implements AsyncIterable<EchoEvent> {
     if (this.finished) return;
     this.clearFlushTimer();
     this.splitter.reset();
+    this.full = [];
     const dropped = this.queue;
     this.queue = [];
     for (const e of dropped) e.ctrl.abort();
     this.emit({ type: 'interrupted' });
-    this.emit({ type: 'idle', idle: this.idle });
+    this.emit({ type: 'idle', idle: this.idle, reason: 'interrupt' });
     this.resolveDrain();
   }
 
@@ -191,7 +230,26 @@ export class EchoStream implements AsyncIterable<EchoEvent> {
     };
   }
 
+  /** True while sentences are queued or in flight. */
+  get busy(): boolean {
+    return this.queue.length > 0 || this.pumping;
+  }
+
   // --- internals ---
+
+  private async fetchIdle(avatars: AvatarGetter): Promise<IdleClip | null> {
+    try {
+      const res = await avatars.get(this.avatar, { language: this.language, maxRetries: 0 });
+      const idle = res?.data?.idle ?? null;
+      if (idle?.url && !this.idle && !this.finished) {
+        this.idle = idle;
+        this.emit({ type: 'idle', idle, reason: 'ready' });
+      }
+      return idle?.url ? idle : null;
+    } catch {
+      return null; // best effort: the first realtime answer also carries the idle loop
+    }
+  }
 
   private assertOpen() {
     if (this.closed || this.finished) throw new TalksignError('EchoStream is closed.');
@@ -239,7 +297,7 @@ export class EchoStream implements AsyncIterable<EchoEvent> {
         } else if (res) {
           this.emitSentence(head, res);
         }
-        if (this.queue.length === 0) this.emit({ type: 'idle', idle: this.idle });
+        if (this.queue.length === 0) this.emit({ type: 'idle', idle: this.idle, reason: 'drained' });
       }
     } finally {
       this.pumping = false;

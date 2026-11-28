@@ -8,16 +8,27 @@
 export interface SplitterOptions {
   /** Force a cut after this many characters (default 120). */
   maxChars?: number;
+  /**
+   * Until the first piece of a turn is out, also cut at a clause boundary (`, ; : —` + space) once the
+   * text has this many characters, so a live avatar starts sooner (default 0 = off). A turn ends at
+   * `flush()` / `reset()`.
+   */
+  firstChunkChars?: number;
 }
+
+const CLAUSE = /[,;:—–](?=\s)/g;
 
 const END = /[.!?…。！？]+["'”’)\]]*(?=\s)|\n+/g;
 
 export class SentenceSplitter {
   private buf = '';
+  private first = true;
   readonly maxChars: number;
+  readonly firstChunkChars: number;
 
   constructor(opts: SplitterOptions = {}) {
     this.maxChars = Math.max(20, opts.maxChars ?? 120);
+    this.firstChunkChars = Math.max(0, opts.firstChunkChars ?? 0);
   }
 
   /** Text waiting for the end of its sentence. */
@@ -48,6 +59,16 @@ export class SentenceSplitter {
         this.buf = this.buf.slice(cut);
         continue;
       }
+      if (this.first && this.firstChunkChars && !out.length) {
+        CLAUSE.lastIndex = this.firstChunkChars;
+        const c = CLAUSE.exec(this.buf);
+        if (c) {
+          const cut = c.index + 1;
+          this.emit(out, this.buf.slice(0, cut));
+          this.buf = this.buf.slice(cut);
+          continue;
+        }
+      }
       break;
     }
     return out;
@@ -57,12 +78,14 @@ export class SentenceSplitter {
   flush(): string | null {
     const s = this.buf.trim();
     this.buf = '';
+    this.first = true;
     return s || null;
   }
 
   /** Drops buffered text. */
   reset(): void {
     this.buf = '';
+    this.first = true;
   }
 
   private longCut(): number | null {
@@ -74,7 +97,10 @@ export class SentenceSplitter {
 
   private emit(out: string[], s: string) {
     const t = s.replace(/\s+/g, ' ').trim();
-    if (t) out.push(t);
+    if (t) {
+      out.push(t);
+      this.first = false;
+    }
   }
 }
 

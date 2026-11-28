@@ -8,7 +8,7 @@ export class Echo {
 
   /** Opens a live stream: push agent text, get ordered sign clips (one realtime call per sentence). */
   stream(opts: EchoStreamOptions = {}): EchoStream {
-    return new EchoStream(this.client.speechToSign, opts);
+    return new EchoStream(this.client.speechToSign, opts, this.client.avatars);
   }
 }
 
@@ -32,6 +32,7 @@ export class Talksign extends APIClient {
   readonly models = new R.Models(this);
   readonly balance = new R.BalanceResource(this);
   readonly usage = new R.UsageResource(this);
+  readonly tokens = new R.Tokens(this);
   readonly echo = new Echo(this);
 
   constructor(opts: ClientOptions = {}) {

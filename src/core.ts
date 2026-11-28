@@ -11,8 +11,14 @@ import { VERSION } from './version';
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface ClientOptions {
-  /** Secret key (`sk-live-…`). Defaults to `process.env.TALKSIGN_API_KEY`. */
+  /** Secret key (`sk-live-…`). Defaults to `process.env.TALKSIGN_API_KEY`. Never put it in a web page. */
   apiKey?: string | null;
+  /**
+   * Short-lived browser token (`tst_…`, minted on your server with `client.tokens.create()`), or a
+   * function that fetches a fresh one from your server. A function is called lazily and again when the
+   * token expires (401 `token_expired`). Works in browsers without `dangerouslyAllowBrowser`.
+   */
+  token?: string | (() => string | Promise<string>);
   /** API host, without `/v1`. Defaults to `process.env.TALKSIGN_BASE_URL` or https://api.talksign.co. */
   baseURL?: string;
   /** Per-request timeout in ms (default 60 000). */
@@ -114,10 +120,19 @@ export class APIClient {
   private readonly defaultHeaders: Record<string, string>;
   private readonly talksignVersion: string | undefined;
 
+  private readonly tokenProvider: (() => string | Promise<string>) | null;
+  private currentToken: string | null = null;
+  private tokenPromise: Promise<string> | null = null;
+
   constructor(opts: ClientOptions = {}) {
-    const apiKey = opts.apiKey === undefined ? env('TALKSIGN_API_KEY') ?? null : opts.apiKey;
+    const tok = opts.token;
+    const apiKey = typeof tok === 'string' ? tok : tok ? null : opts.apiKey === undefined ? env('TALKSIGN_API_KEY') ?? null : opts.apiKey;
+    this.tokenProvider = typeof tok === 'function' ? tok : null;
+    if (typeof tok === 'string' && !tok.startsWith('tst_')) {
+      throw new TalksignError('`token` must be a short-lived token (tst_…) from POST /v1/tokens. Secret keys go in `apiKey`, on your server.');
+    }
     const browser = isBrowser();
-    if (!apiKey && !browser) {
+    if (!apiKey && !browser && !this.tokenProvider) {
       throw new TalksignError(
         'Missing API key. Pass `apiKey` to new Talksign() or set the TALKSIGN_API_KEY environment variable.',
       );
@@ -151,7 +166,8 @@ export class APIClient {
 
   private headersFor(req: FinalRequest, idempotencyKey: string | undefined, isForm: boolean): Record<string, string> {
     const h: Record<string, string> = { Accept: 'application/json', ...this.defaultHeaders };
-    if (this.apiKey) h.Authorization = `Bearer ${this.apiKey}`;
+    const bearer = this.currentToken ?? this.apiKey;
+    if (bearer) h.Authorization = `Bearer ${bearer}`;
     if (req.body !== undefined && !isForm) h['Content-Type'] = 'application/json';
     if (idempotencyKey) h['Idempotency-Key'] = idempotencyKey;
     if (this.talksignVersion) h['Talksign-Version'] = this.talksignVersion;
@@ -164,12 +180,27 @@ export class APIClient {
     return { ...h, ...(req.headers ?? {}) };
   }
 
+  /** Fetches (once at a time) a fresh token from the `token` function. */
+  private async refreshToken(): Promise<void> {
+    if (!this.tokenProvider) return;
+    if (!this.tokenPromise) {
+      this.tokenPromise = Promise.resolve(this.tokenProvider()).finally(() => {
+        this.tokenPromise = null;
+      });
+    }
+    const t = await this.tokenPromise;
+    if (typeof t !== 'string' || !t) throw new TalksignError('The `token` function returned no token.');
+    this.currentToken = t;
+  }
+
   async request<T>(req: FinalRequest): Promise<T> {
     const maxRetries = req.maxRetries ?? this.maxRetries;
     const idempotencyKey = req.method === 'POST' ? req.idempotencyKey ?? `ts-${uuid()}` : undefined;
     const isForm = typeof FormData !== 'undefined' && req.body instanceof FormData;
     const url = this.buildURL(req.path, req.query);
-    const headers = this.headersFor(req, idempotencyKey, isForm);
+    if (this.tokenProvider && !this.currentToken) await this.refreshToken();
+    let headers = this.headersFor(req, idempotencyKey, isForm);
+    let renewed = false;
     const body = req.body === undefined ? undefined : isForm ? (req.body as FormData) : JSON.stringify(req.body);
 
     for (let attempt = 0; ; attempt++) {
@@ -218,6 +249,14 @@ export class APIClient {
         errBody = errText ? JSON.parse(errText) : undefined;
       } catch {
         /* keep text */
+      }
+      const code = (errBody as { error?: { code?: string } } | undefined)?.error?.code;
+      if (res.status === 401 && code === 'token_expired' && this.tokenProvider && !renewed) {
+        renewed = true;
+        await this.refreshToken();
+        headers = this.headersFor(req, idempotencyKey, isForm);
+        attempt--;
+        continue;
       }
       if (attempt < maxRetries && shouldRetry(res, errBody)) {
         await sleep(backoffMs(attempt, parseRetryAfter(res.headers.get('retry-after'))), req.signal);

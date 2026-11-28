@@ -68,11 +68,15 @@ export class SpeechToSign extends Resource {
 }
 
 export class Avatars extends Resource {
-  list(opts?: RequestOptions): Promise<T.AvatarListResponse> {
-    return this.client.request({ method: 'GET', path: '/avatars', ...opts });
+  /** Every avatar you can use, each with `idle` (signed idle-loop URL or null). Free. */
+  list(opts: RequestOptions & { language?: string } = {}): Promise<T.AvatarListResponse> {
+    const { language, ...rest } = opts;
+    return this.client.request({ method: 'GET', path: '/avatars', query: language ? { language } : undefined, ...rest });
   }
-  get(id: string, opts?: RequestOptions): Promise<T.AvatarResponse> {
-    return this.client.request({ method: 'GET', path: `/avatars/${enc(id)}`, ...opts });
+  /** One avatar (preset id like `arthur` or your custom id), with `idle`. Free. */
+  get(id: string, opts: RequestOptions & { language?: string } = {}): Promise<T.AvatarResponse> {
+    const { language, ...rest } = opts;
+    return this.client.request({ method: 'GET', path: `/avatars/${enc(id)}`, query: language ? { language } : undefined, ...rest });
   }
   /** Uploads a custom avatar photo/video (adds a paid yearly slot; see the docs). */
   create(params: T.AvatarCreateParams, opts?: RequestOptions): Promise<T.AvatarCreateResponse> {
@@ -202,5 +206,15 @@ export class UsageResource extends Resource {
       query: { ...rest, from: toQueryTime(from), to: toQueryTime(to) },
       ...opts,
     });
+  }
+}
+
+export class Tokens extends Resource {
+  /**
+   * Mints a short-lived browser token (`tst_…`) on your server. Hand it to a web page: it can only call
+   * the realtime and avatar endpoints, bills your wallet, and ends when the key is revoked. Free.
+   */
+  create(params: T.TokenCreateParams = {}, opts?: RequestOptions): Promise<T.BrowserToken> {
+    return this.client.request({ method: 'POST', path: '/tokens', body: params, ...opts });
   }
 }

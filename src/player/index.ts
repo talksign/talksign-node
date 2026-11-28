@@ -64,6 +64,8 @@ export class EchoPlayer {
   private advancing = false;
   private destroyed = false;
   private fadeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** True from a swap until its crossfade ends: the back slot is still visible (fading out). */
+  private fading = false;
 
   constructor(container: HTMLElement, opts: EchoPlayerOptions = {}) {
     this.opts = {
@@ -234,7 +236,8 @@ export class EchoPlayer {
 
   private preloadNext(): void {
     const next = this.queue[0];
-    if (!next || this.state !== 'signing') return;
+    // Never load into the slot that is still fading out (visible glitch); the fade timer preloads after.
+    if (!next || this.state !== 'signing' || this.fading) return;
     const back = this.back;
     if (back.seg !== next) this.load(back, next);
   }
@@ -245,6 +248,7 @@ export class EchoPlayer {
     if (back.seg !== seg) this.load(back, seg);
     const prev = this.slots[this.front];
     this.front = 1 - this.front;
+    this.fading = true;
     const el = back.el;
     el.style.zIndex = '2';
     prev.el.style.zIndex = '1';
@@ -256,6 +260,7 @@ export class EchoPlayer {
       if (this.fadeTimer) clearTimeout(this.fadeTimer);
       this.fadeTimer = setTimeout(() => {
         if (this.slots[this.front] !== back) return;
+        this.fading = false;
         prev.el.style.opacity = '0';
         try {
           prev.el.pause();

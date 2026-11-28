@@ -25,7 +25,7 @@ describe('EchoStream', () => {
   it('one realtime call per sentence, with avatar/language, events in order', async () => {
     const f = mockFetch((c) => json(200, realtime((c.body as SignRequest).text)));
     const client = new Talksign({ apiKey: TEST_KEY, baseURL: BASE, fetch: f });
-    const stream = client.echo.stream({ avatar: 'amara', language: 'bsl' });
+    const stream = client.echo.stream({ avatar: 'amara', language: 'bsl', fetchIdle: false });
     const events: EchoEvent[] = [];
     const iter = (async () => {
       for await (const e of stream) events.push(e);
@@ -106,7 +106,7 @@ describe('EchoStream', () => {
         : json(200, realtime((c.body as SignRequest).text)),
     );
     const client = new Talksign({ apiKey: TEST_KEY, baseURL: BASE, fetch: f, maxRetries: 0 });
-    const stream = client.echo.stream({ prefetch: 0 });
+    const stream = client.echo.stream({ prefetch: 0, fetchIdle: false });
     const events: EchoEvent[] = [];
     for (const t of ['sentence', 'error'] as const) stream.on(t, (e) => events.push(e));
     stream.pushText('Bad. Good. ');

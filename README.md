@@ -57,23 +57,43 @@ await stream.close(); // flush, wait for queued sentences, emit 'done'
 Or iterate every event: `for await (const ev of stream) { ... }` (`sentence`, `clip`, `idle`, `interrupted`, `error`, `done`).
 
 Sentences are cut on `. ! ? …` and newlines, after ~120 characters, or after 1.2 s without new text
-(`maxChars`, `idleFlushMs`, `prefetch` are options).
+(`maxChars`, `idleFlushMs`, `prefetch` are options). More options:
+
+- `firstChunkChars` (default 40): the first piece of each reply may be cut at a comma / clause once it has 40
+  characters, so the avatar starts sooner. `0` turns it off.
+- `chunking: 'full'`: buffer everything until `flush()` / `close()` and sign it in one call (default `'sentence'`).
+- `fetchIdle` (default true): fetch the avatar's idle loop at start with one free `GET /v1/avatars/{id}`, so a
+  player shows the avatar before the first sentence (`idle` event with `reason: 'ready'`, or `await stream.idleReady`).
+
+Every avatar from `client.avatars.list()` / `client.avatars.get(id)` carries `idle: { url, expires_at } | null`.
 
 ## In the browser (`talksign/player`)
 
-**Never put your `sk-live-…` key in a web page.** Anyone could copy it and spend your wallet. The Talksign API
-also only accepts browser calls from the developer portal. Use one of these instead:
+**Never put your `sk-live-…` key in a web page.** Anyone could copy it and spend your wallet. Use a
+**short-lived token** instead (recommended), or your own proxy.
 
-1. **Server-side proxy (recommended).** Your server forwards `/v1/speech-to-sign/realtime` to Talksign with the
-   key added, after checking your own user session and limits. The browser client points at your proxy and has no key:
+1. **Short-lived tokens (recommended).** Your server mints a token with the secret key; the page uses only the token.
+   A token can call the realtime and avatar endpoints only, bills your wallet, expires (default 10 min, max 60) and
+   ends when the key is revoked.
 
    ```ts
-   // browser
+   // your server (secret key)
+   app.post('/talksign-token', requireUser, async (_req, res) => {
+     const t = await client.tokens.create({ expires_in: 600, allowed_origins: ['https://app.example.com'] });
+     res.json({ token: t.token });
+   });
+   ```
+
+   ```ts
+   // browser (token only; no dangerouslyAllowBrowser needed)
    import Talksign from 'talksign';
    import { EchoPlayer } from 'talksign/player';
 
-   const client = new Talksign({ apiKey: null, baseURL: '/talksign' }); // → /talksign/v1/...
-   const stream = client.echo.stream({ avatar: 'arthur' });
+   const client = new Talksign({
+     // a function: fetched when needed and again when the token expires
+     token: async () => (await (await fetch('/talksign-token', { method: 'POST' })).json()).token,
+   });
+   const stream = client.echo.stream({ avatar: 'arthur' }); // the idle loop shows at once (free)
    const player = new EchoPlayer(document.getElementById('signer')!, { captions: 'gloss' });
    player.attach(stream);
 
@@ -81,14 +101,16 @@ also only accepts browser calls from the developer portal. Use one of these inst
    stream.flush();
    ```
 
-   See [`examples/proxy-server.ts`](examples/proxy-server.ts) for a 30-line proxy.
+   Set `allowed_origins` in production: the token then only works from your site.
 
-2. **Short-lived tokens** — planned; the API has no browser token endpoint yet.
+2. **Server-side proxy.** Your server forwards `/v1/speech-to-sign/realtime` to Talksign with the key added; the
+   browser client uses `new Talksign({ apiKey: null, baseURL: '/talksign' })`. See
+   [`examples/proxy-server.ts`](examples/proxy-server.ts).
 
 If you really must use a secret key in a browser (internal demo on localhost), pass `dangerouslyAllowBrowser: true`.
 
 `EchoPlayer` builds two stacked `<video>` elements inside your container: one plays while the other preloads
-the next part, then they swap with a ~150 ms crossfade. Between sentences it loops the avatar's idle clip.
+the next part (only once the previous crossfade has finished), then they swap with a ~150 ms crossfade. Between sentences it loops the avatar's idle clip.
 Options: `crossfadeMs`, `captions: 'gloss' | 'text' | false`, `fit: 'contain' | 'cover'`, `background`, `onError`.
 Methods: `attach(stream)`, `enqueueClip(clip)`, `interrupt()`, `destroy()`. No framework needed (works in React,
 Vue, Svelte… by giving it a container element).

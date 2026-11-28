@@ -128,6 +128,27 @@ export interface Avatar {
   preview_url?: string | null;
   paused?: boolean;
   preparing_languages?: string[];
+  /** The avatar's idle loop (short-lived signed URL) or null. Show it before the first sentence. */
+  idle?: IdleClip | null;
+  coming_soon?: boolean;
+}
+
+export interface TokenCreateParams {
+  /** Lifetime in seconds (60–3600, default 600). */
+  expires_in?: number;
+  /** Exact origins allowed to use the token (recommended in production). Omit = any origin. */
+  allowed_origins?: string[];
+  /** Default both. */
+  scopes?: ('sign:realtime' | 'avatars:read')[];
+}
+
+export interface BrowserToken {
+  object: 'token';
+  token: string;
+  expires_at: string;
+  expires_in: number;
+  scopes: string[];
+  allowed_origins: string[] | null;
 }
 export type AvatarListResponse = Envelope<{ system_avatars: Avatar[]; custom_avatars: Avatar[]; total: number }>;
 export type AvatarResponse = Envelope<Avatar>;
@@ -272,7 +293,7 @@ export interface Balance {
   available_usd: number;
   reserved_usd: number;
   credit_lots_usd: number;
-  lots: { remaining_usd: number; expires_at: string }[];
+  lots: { remaining_usd: number; expires_at: string; label?: string }[];
 }
 
 export interface WarmupResponse {
