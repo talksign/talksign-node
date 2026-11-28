@@ -1,0 +1,39 @@
+{
+  "name": "talksign",
+  "version": "0.1.0",
+  "description": "Official JavaScript/TypeScript SDK for the Talksign API: speech/text to sign language video (Echo 2.0), live sign streams and a browser player.",
+  "license": "Apache-2.0",
+  "author": "Talksign",
+  "homepage": "https://developer.talksign.co/docs",
+  "keywords": ["talksign", "sign language", "asl", "bsl", "accessibility", "avatar", "api", "sdk"],
+  "type": "module",
+  "sideEffects": false,
+  "engines": { "node": ">=18" },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+      "require": { "types": "./dist/index.d.cts", "default": "./dist/index.cjs" }
+    },
+    "./player": {
+      "import": { "types": "./dist/player.d.ts", "default": "./dist/player.js" },
+      "require": { "types": "./dist/player.d.cts", "default": "./dist/player.cjs" }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "README.md", "CHANGELOG.md", "LICENSE"],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.3",
+    "tsup": "^8.3.5",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.8"
+  }
+}
