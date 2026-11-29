@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 (unreleased)
+
+- `EchoPlayer({ poster })`: an image (URL or data: URL) shown from the first paint until the avatar video has a
+  frame. `EchoPlayer({ idle })`: an already-known idle clip starts loading at construction.
+- `EchoPlayer` reveals a video on its first decodable frame (`loadeddata` / `seeked`) instead of at
+  `loadedmetadata`: no transparent flash, and the idle loop's first frame shows while the file still downloads.
+
 ## 0.2.0 (unreleased)
 
 - Browser tokens: `client.tokens.create({ expires_in, allowed_origins, scopes })` on your server;

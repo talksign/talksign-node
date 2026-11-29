@@ -1,6 +1,6 @@
 {
   "name": "talksign",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Official JavaScript/TypeScript SDK for the Talksign API: speech/text to sign language video (Echo 2.0), live sign streams and a browser player.",
   "license": "Apache-2.0",
   "author": "Talksign",

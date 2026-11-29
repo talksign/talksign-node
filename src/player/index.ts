@@ -17,6 +17,13 @@ export interface EchoPlayerOptions {
   fit?: 'contain' | 'cover';
   /** Background colour behind the videos. */
   background?: string;
+  /**
+   * Image shown from the very first paint until the avatar video has a frame (URL or data: URL, e.g. a
+   * still of the avatar). Optional: without it the idle loop's first frame appears as soon as it decodes.
+   */
+  poster?: string;
+  /** The avatar's idle loop, if already known (e.g. from `avatars.get`): starts loading at construction. */
+  idle?: IdleClip | string;
   /** Called on playback problems (a clip failed to load); playback skips ahead. */
   onError?: (err: unknown) => void;
 }
@@ -54,7 +61,8 @@ export class EchoPlayer {
   /** `idle` while looping the rest pose (or nothing loaded yet), `signing` while playing clips. */
   state: 'idle' | 'signing' = 'idle';
 
-  private readonly opts: Required<Omit<EchoPlayerOptions, 'onError' | 'background'>> & Pick<EchoPlayerOptions, 'onError'>;
+  private readonly opts: Required<Omit<EchoPlayerOptions, 'onError' | 'background' | 'poster' | 'idle'>> &
+    Pick<EchoPlayerOptions, 'onError'>;
   private slots: [Slot, Slot];
   private front = 0;
   private queue: Segment[] = [];
@@ -80,6 +88,13 @@ export class EchoPlayer {
     Object.assign(this.root.style, {
       position: 'relative', width: '100%', height: '100%', overflow: 'hidden', background: opts.background ?? 'transparent',
     });
+    if (opts.poster) {
+      // Under the videos: visible at once, covered as soon as the first video frame is shown.
+      Object.assign(this.root.style, {
+        backgroundImage: `url(${JSON.stringify(opts.poster)})`, backgroundRepeat: 'no-repeat',
+        backgroundPosition: 'center', backgroundSize: this.opts.fit,
+      });
+    }
     const mk = (): HTMLVideoElement => {
       const v = doc.createElement('video');
       v.muted = true;
@@ -87,6 +102,7 @@ export class EchoPlayer {
       v.setAttribute('playsinline', '');
       v.setAttribute('muted', '');
       v.preload = 'auto';
+      if (opts.poster) v.poster = opts.poster;
       v.crossOrigin = 'anonymous';
       Object.assign(v.style, {
         position: 'absolute', inset: '0', width: '100%', height: '100%', objectFit: this.opts.fit,
@@ -122,6 +138,7 @@ export class EchoPlayer {
       this.captionEl = c;
     }
     container.appendChild(this.root);
+    if (opts.idle) this.setIdle(typeof opts.idle === 'string' ? { url: opts.idle, expires_at: '' } : opts.idle);
   }
 
   /** Plays everything the stream emits. Returns a function that detaches it. */
@@ -221,13 +238,24 @@ export class EchoPlayer {
       }
     }
     slot.ready = new Promise<void>((resolve) => {
+      // Reveal once a frame can be painted (HAVE_CURRENT_DATA), not at metadata: no blank flash, and the idle
+      // loop's first frame shows while the rest of the file is still downloading.
       const seek = () => {
         try {
           v.currentTime = seg.start ?? 0;
         } catch {
           /* ignore */
         }
-        resolve();
+        if (v.readyState >= 2) return resolve();
+        const done = () => {
+          v.removeEventListener('loadeddata', done);
+          v.removeEventListener('seeked', done);
+          v.removeEventListener('error', done);
+          resolve();
+        };
+        v.addEventListener('loadeddata', done);
+        v.addEventListener('seeked', done);
+        v.addEventListener('error', done);
       };
       if (v.readyState >= 1) seek();
       else v.addEventListener('loadedmetadata', seek, { once: true });

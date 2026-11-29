@@ -111,7 +111,10 @@ If you really must use a secret key in a browser (internal demo on localhost), p
 
 `EchoPlayer` builds two stacked `<video>` elements inside your container: one plays while the other preloads
 the next part (only once the previous crossfade has finished), then they swap with a ~150 ms crossfade. Between sentences it loops the avatar's idle clip.
-Options: `crossfadeMs`, `captions: 'gloss' | 'text' | false`, `fit: 'contain' | 'cover'`, `background`, `onError`.
+Options: `crossfadeMs`, `captions: 'gloss' | 'text' | false`, `fit: 'contain' | 'cover'`, `background`, `poster`
+(image shown from the first paint until the video has a frame), `idle` (idle clip URL, if known: loads at
+construction), `onError`. Each video is revealed on its first decodable frame (`loadeddata`), so the idle loop
+appears as soon as its first frame arrives instead of after a blank fade.
 Methods: `attach(stream)`, `enqueueClip(clip)`, `interrupt()`, `destroy()`. No framework needed (works in React,
 Vue, Svelte… by giving it a container element).
 

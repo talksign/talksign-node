@@ -152,3 +152,29 @@ describe('EchoPlayer', () => {
     p.destroy();
   });
 });
+
+describe('EchoPlayer first paint', () => {
+  it('shows the poster at once and starts loading a known idle loop at construction', () => {
+    const box = document.createElement('div');
+    const p = new EchoPlayer(box, { poster: 'https://cdn.test/arthur.jpg', idle: 'https://cdn.test/_IDLE.mp4' });
+    expect(p.root.style.backgroundImage).toContain('https://cdn.test/arthur.jpg');
+    expect(p.videos.every((v) => v.poster === 'https://cdn.test/arthur.jpg')).toBe(true);
+    expect(p.videos.some((v) => v.getAttribute('src') === 'https://cdn.test/_IDLE.mp4')).toBe(true);
+    p.destroy();
+  });
+
+  it('reveals the idle loop on its first decodable frame (loadeddata), not before', async () => {
+    let state = 1; // HAVE_METADATA only
+    Object.defineProperty(HTMLMediaElement.prototype, 'readyState', { configurable: true, get: () => state });
+    const box = document.createElement('div');
+    const p = new EchoPlayer(box, { crossfadeMs: FADE, idle: 'https://cdn.test/_IDLE.mp4' });
+    const v = p.videos.find((x) => x.getAttribute('src') === 'https://cdn.test/_IDLE.mp4')!;
+    await tick();
+    expect(v.style.opacity).toBe('0');
+    state = 2;
+    v.dispatchEvent(new Event('loadeddata'));
+    await tick();
+    expect(v.style.opacity).toBe('1');
+    p.destroy();
+  });
+});
