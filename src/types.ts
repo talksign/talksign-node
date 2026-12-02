@@ -184,7 +184,7 @@ export interface ModelOption {
 }
 export type ModelsResponse = Envelope<Record<string, { default: string; options: ModelOption[] }>>;
 
-export type JobType = 'sign_video' | 'captions' | 'sign_morph';
+export type JobType = 'sign_video' | 'captions' | 'morph';
 export type JobStatus = 'queued' | 'processing' | 'succeeded' | 'failed' | 'canceled';
 export interface Job {
   id: string;
